@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0A0A0A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Push100</title>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body,#root{height:100%;background:#0A0A0A;font-family:'DM Sans',sans-serif;color:#F5F5F5;overflow-x:hidden}
+@keyframes fu{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes scIn{0%{opacity:0;transform:scale(.3)}100%{opacity:1;transform:scale(1)}}
+@keyframes conf{0%{opacity:1;transform:translateY(0) rotate(0deg)}100%{opacity:0;transform:translateY(-600px) rotate(720deg)}}
+.b:active{transform:scale(.95)!important;transition:transform .1s}
+input:focus{outline:none;border-color:#FF6B35!important}
+</style>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useMemo}=React;
+
+const LEVELS=[
+[5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5],
+[6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,4],
+[7,7,7,7,7,7,7,7,7,7,7,7,7,7,2],
+[8,8,8,8,8,8,8,8,8,8,8,8,4],
+[10,10,10,10,10,10,10,10,10,10],
+[12,12,12,12,12,12,12,12,4],
+[14,14,14,14,14,14,14,2],
+[20,20,20,20,20],
+[25,25,25,25],
+[50,50],
+];
+const SK="push100-v6";
+const DJ=["D","L","M","M","J","V","S"];
+const DF=["Dimanche","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"];
+const MF=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+const FB={
+TOO_EASY:{l:"Trop facile",e:"😎",c:"#4ADE80"},
+ADAPTED:{l:"Adapté",e:"👍",c:"#FF6B35"},
+TOO_HARD:{l:"Trop difficile",e:"💪",c:"#F87171"},
+};
+const MSGS=["Monstre.","100. Encore.","Inarrêtable.","La discipline paie.","Machine.","Solide.","Sans faille."];
+
+const td=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+const pD=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d);};
+const isSun=s=>pD(s).getDay()===0;
+const fmtD=s=>{const d=pD(s);return`${DF[d.getDay()]} ${d.getDate()} ${MF[d.getMonth()]}`;};
+const fmtSh=s=>{const d=pD(s);return`${DF[d.getDay()].slice(0,3)} ${d.getDate()} ${MF[d.getMonth()].slice(0,3)}`;};
+const addD=(s,n)=>{const d=pD(s);d.setDate(d.getDate()+n);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+function startLv(max){if(max<=5)return 0;if(max<=10)return 1;if(max<=15)return 2;if(max<=20)return 3;if(max<=25)return 4;if(max<=30)return 5;if(max<=40)return 6;if(max<=50)return 7;if(max<=60)return 8;return 9;}
+const getP=lv=>LEVELS[lv]||LEVELS[0];
+const mkW=(date,lv)=>{
+if(isSun(date))return{date,rest:true,pattern:[],done:[],status:"REST",fb:null};
+const p=[...getP(lv)];return{date,rest:false,pattern:p,done:p.map(()=>false),status:"PLANNED",fb:null};
+};
+function getWeek(ts){
+const d=pD(ts);const day=d.getDay();
+const mon=new Date(d);mon.setDate(d.getDate()-((day+6)%7));
+return Array.from({length:7},(_,i)=>{const x=new Date(mon);x.setDate(mon.getDate()+i);return`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`;});
+}
+function calcStreak(w,ts){
+let s=0,d=ts;const tw=w[d];
+if(tw?.status==="DONE")s=1;else if(!tw?.rest)d=addD(d,-1);else d=addD(d,-1);
+for(let i=0;i<365;i++){const x=w[d];if(!x)break;if(x.rest){d=addD(d,-1);continue;}if(x.status==="DONE"){s++;d=addD(d,-1);}else break;}
+return s;
+}
+
+function load(){try{const r=localStorage.getItem(SK);return r?JSON.parse(r):null;}catch{return null;}}
+function save(d){try{localStorage.setItem(SK,JSON.stringify(d));}catch(e){console.error(e);}}
+
+function Ring({current,total,size=160,stroke=8,pulse,children}){
+const r=(size-stroke)/2;const circ=2*Math.PI*r;
+const pct=total>0?current/total:0;const off=circ*(1-pct);
+return(
+<div style={{position:"relative",width:size,height:size}}>
+<svg width={size} height={size} style={{transform:"rotate(-90deg)",display:"block",filter:pulse?`drop-shadow(0 0 14px rgba(255,107,53,0.4))`:"none",transition:"filter .5s ease"}}>
+<circle cx={size/2} cy={size/2} r={r} fill="none" stroke="#1A1A1A" strokeWidth={stroke}/>
+<circle cx={size/2} cy={size/2} r={r} fill="none" stroke="#FF6B35" strokeWidth={stroke}
+strokeDasharray={circ} strokeDashoffset={off} strokeLinecap="round" style={{transition:"stroke-dashoffset .5s ease"}}/>
+</svg>
+<div style={{position:"absolute",top:0,left:0,width:size,height:size,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>{children}</div>
+</div>
+);
+}
+
+function Dots({pattern,done,cur}){
+return(
+<div style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:5,maxWidth:300,margin:"0 auto"}}>
+{pattern.map((_,i)=>{
+const c=i===cur;const dn=done[i];
+return <div key={i} style={{width:c?12:8,height:c?12:8,borderRadius:"50%",background:dn?"#FF6B35":c?"rgba(255,107,53,0.5)":"#222",transition:"all .3s ease",boxShadow:c?"0 0 8px rgba(255,107,53,0.4)":"none"}}/>;
+})}
+</div>
+);
+}
+
+function WeekBar({workouts,todayStr}){
+const week=getWeek(todayStr);
+return(
+<div style={{display:"flex",justifyContent:"space-between",marginBottom:20,padding:"0 4px"}}>
+{week.map((d,i)=>{
+const w=workouts[d];const isT=d===todayStr;const isS=pD(d).getDay()===0;const fut=d>todayStr;
+let bg="transparent",bdr="#2A2A2A",col="#555",icon=null;
+if(w?.status==="DONE"){bg="#FF6B35";bdr="#FF6B35";col="#fff";icon="✓";}
+else if(w?.status==="SKIPPED"){bdr="#F87171";col="#F87171";icon="✕";}
+else if(w?.status==="IN_PROGRESS"){bdr="#FF6B35";col="#FF6B35";}
+else if(isS){bdr="#1E1E1E";col="#333";}
+else if(isT){bdr="#FF6B35";col="#FF6B35";}
+else if(fut){bdr="#1E1E1E";col="#333";}
+return(
+<div key={d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:10,color:isT?"#FF6B35":"#555",fontWeight:isT?600:400,letterSpacing:.5}}>{DJ[pD(d).getDay()]}</span>
+<div style={{width:32,height:32,borderRadius:"50%",border:`2px solid ${bdr}`,background:bg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,color:col,fontFamily:"'DM Sans',sans-serif",transition:"all .3s ease",boxShadow:isT?"0 0 8px rgba(255,107,53,0.2)":"none"}}>{icon||(isT?pD(d).getDate():"")}</div>
+</div>
+);
+})}
+</div>
+);
+}
+
+function Confetti(){
+const ps=useMemo(()=>Array.from({length:40},(_,i)=>({
+id:i,x:Math.random()*100,del:Math.random()*1.5,dur:1.5+Math.random()*1.5,sz:4+Math.random()*6,
+col:["#FF6B35","#4ADE80","#FBBF24","#F87171","#818CF8","#fff"][Math.floor(Math.random()*6)],
+})),[]);
+return(
+<div style={{position:"absolute",top:0,left:0,right:0,bottom:0,overflow:"hidden",pointerEvents:"none",zIndex:10}}>
+{ps.map(p=><div key={p.id} style={{position:"absolute",left:`${p.x}%`,bottom:"-5%",width:p.sz,height:p.sz,borderRadius:p.sz>7?"2px":"50%",background:p.col,opacity:0,animation:`conf ${p.dur}s ease ${p.del}s forwards`}}/>)}
+</div>
+);
+}
+
+function Push100(){
+const[data,setData]=useState(null);
+const[scr,setScr]=useState("LOAD");
+const[maxIn,setMaxIn]=useState("");
+const[anim,setAnim]=useState(false);
+const[pulse,setPulse]=useState(false);
+const[celebMsg]=useState(MSGS[Math.floor(Math.random()*MSGS.length)]);
+
+useEffect(()=>{
+const d=load();
+if(d)boot(d);else setScr("INTRO");
+},[]);
+
+function boot(d){
+if(!d?.on){setData(d);setScr("INTRO");return;}
+const t=td();const wk=d.w||{};let ch=false;
+for(const k of Object.keys(wk)){if(k<t&&(wk[k].status==="PLANNED"||wk[k].status==="IN_PROGRESS")){wk[k].status="SKIPPED";ch=true;}}
+if(!wk[t]){wk[t]=mkW(t,d.p.lv);ch=true;}
+d.w=wk;if(ch)sv(d);else setData(d);setScr("HOME");
+}
+
+const sv=d=>{const nd={...d};setData(nd);save(nd);};
+
+const submitMax=()=>{
+const m=parseInt(maxIn);if(!m||m<1)return;
+const lv=startLv(m);const t=td();
+sv({p:{max:m,start:t,lv,hs:0},w:{[t]:mkW(t,lv)},on:true});setScr("HOME");
+};
+
+const curIdx=()=>{const t=td();const w=data?.w?.[t];if(!w||w.rest)return-1;return w.done.indexOf(false);};
+
+const validate=()=>{
+const t=td();const w=data.w[t];const i=w.done.indexOf(false);if(i===-1)return;
+setPulse(true);setTimeout(()=>setPulse(false),600);
+setAnim(true);setTimeout(()=>setAnim(false),500);
+w.done[i]=true;const allDone=w.done.every(Boolean);
+w.status=allDone?"DONE":"IN_PROGRESS";
+sv(data);
+if(allDone)setTimeout(()=>setScr("FEEDBACK"),500);
+};
+
+const submitFb=fb=>{
+const t=td();const w=data.w[t];let{lv,hs}=data.p;
+if(fb==="TOO_HARD"){hs++;if(hs>=3){lv=Math.max(0,lv-2);hs=0;}else if(hs>=2){lv=Math.max(0,lv-1);hs=0;}}
+else{hs=0;lv=Math.min(9,lv+(fb==="TOO_EASY"?2:1));}
+data.p.lv=lv;data.p.hs=hs;w.fb=fb;sv(data);setScr("HOME");
+};
+
+const resetAll=()=>{localStorage.removeItem(SK);setData(null);setMaxIn("");setScr("INTRO");};
+const resetMax=()=>{setMaxIn("");setScr("TEST");};
+
+const t=td();const tw=data?.w?.[t];
+const streak=data?.w?calcStreak(data.w,t):0;
+
+return(
+<div style={S.root}>
+<div style={S.app}>
+
+{scr==="LOAD"&&<div style={S.ctr}><p style={S.m}>Chargement…</p></div>}
+
+{scr==="INTRO"&&(
+<div style={{...S.ctr,animation:"fu .6s ease"}}>
+<div style={S.bigN}>100</div>
+<h1 style={S.logo}>PUSH<span style={{color:"#FF6B35"}}>100</span></h1>
+<p style={{...S.m,fontSize:15,lineHeight:1.7,marginBottom:40,maxWidth:260,textAlign:"center"}}>
+100 pompes par jour.<br/>Du lundi au samedi.<br/>Progresse à ton rythme.
+</p>
+<button className="b" style={S.pBtn} onClick={()=>setScr("TEST")}>Commencer</button>
+</div>
+)}
+
+{scr==="TEST"&&(
+<div style={{...S.ctr,animation:"fu .5s ease"}}>
+<h2 style={S.h2}>Test initial</h2>
+<p style={{...S.m,marginBottom:28,maxWidth:280,textAlign:"center",lineHeight:1.6}}>
+Fais le maximum de pompes d'affilée jusqu'à l'échec. Combien ?
+</p>
+<input type="number" inputMode="numeric" min="1" value={maxIn} onChange={e=>setMaxIn(e.target.value)}
+placeholder="Ex : 15" style={S.inp} onKeyDown={e=>e.key==="Enter"&&submitMax()}/>
+{parseInt(maxIn)>=1&&(
+<div style={{animation:"fu .3s ease",textAlign:"center",marginBottom:16}}>
+<p style={{color:"#FF6B35",fontFamily:"'Oswald',sans-serif",fontSize:15,fontWeight:600}}>
+Niveau {startLv(parseInt(maxIn))+1}
+</p>
+<p style={{fontSize:13,color:"#888",marginTop:4,fontFamily:"'DM Sans',sans-serif"}}>
+{LEVELS[startLv(parseInt(maxIn))].length} séries · 100 pompes
+</p>
+</div>
+)}
+<button className="b" style={{...S.pBtn,opacity:parseInt(maxIn)>=1?1:.35}}
+onClick={submitMax} disabled={!(parseInt(maxIn)>=1)}>Valider</button>
+</div>
+)}
+
+{scr==="HOME"&&tw&&(
+<div style={{...S.scr,animation:"fu .4s ease"}}>
+<WeekBar workouts={data.w} todayStr={t}/>
+<p style={S.dtL}>{fmtD(t)}</p>
+{streak>0&&!tw.rest&&(
+<div style={{display:"flex",alignItems:"center",gap:6,marginBottom:16,animation:"fu .5s ease .1s both"}}>
+<span style={{fontSize:14}}>🔥</span>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:"#FF6B35",fontWeight:600}}>
+{streak} jour{streak>1?"s":""} d'affilée
+</span>
+</div>
+)}
+{tw.rest?(
+<div style={{...S.ctr,minHeight:"auto",flex:1,paddingTop:48}}>
+<div style={{fontSize:56,marginBottom:16}}>😴</div>
+<h2 style={S.h2}>Repos</h2>
+<p style={{...S.m,marginTop:8}}>Récupération. On reprend demain.</p>
+</div>
+):tw.status==="DONE"?(
+<div style={{...S.ctr,minHeight:"auto",flex:1,paddingTop:32}}>
+<div style={{fontSize:52,marginBottom:12}}>✅</div>
+<h2 style={S.h2}>Séance terminée</h2>
+<p style={{...S.m,marginTop:10}}>{tw.pattern.length} séries · 100 pompes</p>
+{tw.fb&&<div style={{...S.badge,background:`${FB[tw.fb].c}18`,color:FB[tw.fb].c,marginTop:16}}>{FB[tw.fb].e} {FB[tw.fb].l}</div>}
+<p style={{...S.m,marginTop:24,fontSize:12}}>Prochain entraînement · niveau {data.p.lv+1}</p>
+</div>
+):(
+<div style={{display:"flex",flexDirection:"column",alignItems:"center",flex:1,paddingTop:16}}>
+<div style={S.lvPill}>NIVEAU {data.p.lv+1}</div>
+<Ring current={tw.done.filter(Boolean).length} total={tw.pattern.length} size={150} stroke={7}>
+<span style={{fontFamily:"'Oswald',sans-serif",fontSize:36,fontWeight:700,color:"#F5F5F5"}}>
+{tw.done.filter(Boolean).length}/{tw.pattern.length}
+</span>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:"#888",marginTop:2}}>séries</span>
+</Ring>
+<div style={{display:"flex",alignItems:"baseline",gap:8,marginTop:20}}>
+<span style={{fontFamily:"'Oswald',sans-serif",fontSize:28,fontWeight:700,color:"#F5F5F5"}}>{tw.pattern.length}</span>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:"#888"}}>séries</span>
+<span style={{fontFamily:"'Oswald',sans-serif",fontSize:13,color:"#FF6B35",letterSpacing:2,marginLeft:4}}>100 POMPES</span>
+</div>
+<button className="b" style={{...S.pBtn,marginTop:24}} onClick={()=>setScr("WORKOUT")}>
+{tw.status==="IN_PROGRESS"?"Reprendre":"Commencer"}
+</button>
+</div>
+)}
+</div>
+)}
+
+{scr==="WORKOUT"&&tw&&(()=>{
+const idx=curIdx();const doneN=tw.done.filter(Boolean).length;
+const doneR=tw.done.reduce((s,d,i)=>d?s+tw.pattern[i]:s,0);const allDone=idx===-1;
+return(
+<div style={{...S.scr,animation:"fu .3s ease"}}>
+<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
+<button onClick={()=>setScr("HOME")} style={S.back}>← Retour</button>
+<span style={{fontFamily:"'Oswald',sans-serif",fontSize:16,color:"#666",letterSpacing:1}}>{doneR}/100</span>
+</div>
+<div style={{display:"flex",flexDirection:"column",alignItems:"center",flex:1}}>
+<Ring current={doneN} total={tw.pattern.length} size={210} stroke={9} pulse={pulse}>
+{!allDone?(<>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:"#888",letterSpacing:1.5}}>SÉRIE {idx+1} / {tw.pattern.length}</span>
+<span key={idx} style={{fontFamily:"'Oswald',sans-serif",fontSize:68,fontWeight:700,color:"#F5F5F5",lineHeight:1,animation:anim?"pop .4s ease":"fu .3s ease"}}>{tw.pattern[idx]}</span>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:"#777"}}>pompes</span>
+</>):(<>
+<span style={{fontSize:36}}>🔥</span>
+<span style={{fontFamily:"'Oswald',sans-serif",fontSize:20,fontWeight:600,color:"#4ADE80",marginTop:4}}>FINI !</span>
+</>)}
+</Ring>
+<div style={{marginTop:24}}>
+<Dots pattern={tw.pattern} done={tw.done} cur={allDone?-1:idx}/>
+</div>
+{!allDone&&(
+<button className="b" onClick={validate} style={{
+...S.pBtn,marginTop:36,width:240,height:58,fontSize:16,letterSpacing:2,
+borderRadius:16,boxShadow:"0 4px 24px rgba(255,107,53,0.25)",
+}}>✓&nbsp;&nbsp;VALIDER</button>
+)}
+{!allDone&&idx+1<tw.pattern.length&&(
+<p style={{...S.m,marginTop:16,fontSize:12}}>Prochaine : {tw.pattern[idx+1]} pompes</p>
+)}
+</div>
+</div>
+);
+})()}
+
+{scr==="FEEDBACK"&&(
+<div style={{...S.ctr,animation:"fu .5s ease",position:"relative",overflow:"hidden"}}>
+<Confetti/>
+<div style={{zIndex:20,display:"flex",flexDirection:"column",alignItems:"center"}}>
+<div style={{fontFamily:"'Oswald',sans-serif",fontSize:96,fontWeight:700,color:"#FF6B35",lineHeight:1,animation:"scIn .6s cubic-bezier(.17,.67,.35,1.5) forwards",opacity:0}}>100</div>
+<p style={{fontFamily:"'DM Sans',sans-serif",fontSize:18,color:"#F5F5F5",fontWeight:500,marginTop:8,marginBottom:36,letterSpacing:.5,animation:"fu .5s ease .4s both"}}>{celebMsg}</p>
+<p style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:"#888",marginBottom:20,animation:"fu .5s ease .7s both"}}>Comment c'était ?</p>
+{["TOO_EASY","ADAPTED","TOO_HARD"].map((k,i)=>(
+<button key={k} className="b" onClick={()=>submitFb(k)} style={{...S.fbBtn,borderColor:FB[k].c,color:FB[k].c,animation:`fu .4s ease ${0.8+i*0.1}s both`}}>{FB[k].e}&nbsp;&nbsp;{FB[k].l}</button>
+))}
+</div>
+</div>
+)}
+
+{scr==="HISTORY"&&(
+<div style={{...S.scr,animation:"fu .3s ease",paddingBottom:100}}>
+<h2 style={{...S.h2,textAlign:"left",marginBottom:20}}>Historique</h2>
+{(()=>{
+const dates=Object.keys(data?.w||{}).sort((a,b)=>b.localeCompare(a));
+if(!dates.length)return<p style={S.m}>Aucune séance.</p>;
+return dates.map((d,di)=>{
+const w=data.w[d];const st=w.status;
+const col=st==="DONE"?"#4ADE80":st==="REST"?"#555":st==="SKIPPED"?"#F87171":"#FF6B35";
+const lab=st==="DONE"?"Fait":st==="REST"?"Repos":st==="SKIPPED"?"Manqué":"En cours";
+return(
+<div key={d} style={{...S.hRow,animation:`fu .2s ease ${di*25}ms both`}}>
+<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+<span style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:"#aaa"}}>{fmtSh(d)}</span>
+<div style={{display:"flex",alignItems:"center",gap:8}}>
+{st==="DONE"&&w.fb&&<span style={{fontSize:11,color:FB[w.fb].c}}>{FB[w.fb].e}</span>}
+<span style={{...S.badge,background:`${col}18`,color:col,fontSize:11}}>{lab}</span>
+</div>
+</div>
+{st==="DONE"&&(
+<p style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:"#555",marginTop:4}}>
+{w.pattern.length} séries · 100 pompes
+</p>
+)}
+</div>
+);
+});
+})()}
+</div>
+)}
+
+{scr==="SETTINGS"&&(
+<div style={{...S.scr,animation:"fu .3s ease"}}>
+<h2 style={{...S.h2,textAlign:"left",marginBottom:24}}>Réglages</h2>
+{data?.p&&(
+<div style={{background:"#111",border:"1px solid #1E1E1E",borderRadius:16,padding:"8px 20px",marginBottom:24}}>
+{[["Max initial",data.p.max],["Niveau actuel",data.p.lv+1],["Début",fmtSh(data.p.start)]].map(([l,v])=>(
+<div key={l} style={{display:"flex",justifyContent:"space-between",padding:"11px 0",borderBottom:"1px solid #1A1A1A"}}>
+<span style={S.m}>{l}</span>
+<span style={{fontFamily:"'Oswald',sans-serif",fontSize:15,fontWeight:500,color:"#F5F5F5"}}>{v}</span>
+</div>
+))}
+</div>
+)}
+<button className="b" style={S.sBtn} onClick={()=>{if(confirm("Modifier ton max relance le programme. Continuer ?"))resetMax();}}>Modifier le max initial</button>
+<button className="b" style={{...S.dBtn,marginTop:10}} onClick={()=>{if(confirm("Tout effacer et repartir de zéro ?"))resetAll();}}>Tout réinitialiser</button>
+</div>
+)}
+
+{data?.on&&["HOME","HISTORY","SETTINGS"].includes(scr)&&(
+<nav style={S.nav}>
+{[["HOME","Séance","◉"],["HISTORY","Historique","☰"],["SETTINGS","Réglages","⚙"]].map(([k,l,ic])=>(
+<button key={k} onClick={()=>setScr(k)} style={{...S.navBtn,color:scr===k?"#FF6B35":"#555"}}>
+<span style={{fontSize:18}}>{ic}</span>
+<span style={{fontSize:10,marginTop:1,letterSpacing:.5}}>{l.toUpperCase()}</span>
+</button>
+))}
+</nav>
+)}
+</div>
+</div>
+);
+}
+
+const S={
+root:{background:"#0A0A0A",minHeight:"100vh",display:"flex",justifyContent:"center",fontFamily:"'DM Sans',sans-serif",color:"#F5F5F5"},
+app:{width:"100%",maxWidth:440,position:"relative",minHeight:"100vh",display:"flex",flexDirection:"column"},
+ctr:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:24},
+scr:{padding:"24px 20px",minHeight:"100vh",display:"flex",flexDirection:"column"},
+m:{color:"#777",fontFamily:"'DM Sans',sans-serif",fontSize:14},
+bigN:{fontFamily:"'Oswald',sans-serif",fontSize:120,fontWeight:700,color:"#FF6B35",lineHeight:1,letterSpacing:-4,opacity:.12},
+logo:{fontFamily:"'Oswald',sans-serif",fontSize:42,fontWeight:700,letterSpacing:3,marginTop:-10,marginBottom:16},
+h2:{fontFamily:"'Oswald',sans-serif",fontSize:26,fontWeight:600,letterSpacing:1,textAlign:"center"},
+dtL:{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:"#888",textTransform:"capitalize",marginBottom:12,letterSpacing:.5},
+lvPill:{display:"inline-block",fontFamily:"'Oswald',sans-serif",fontSize:13,fontWeight:600,letterSpacing:2,color:"#FF6B35",background:"rgba(255,107,53,0.1)",padding:"6px 16px",borderRadius:20,marginBottom:16},
+pBtn:{fontFamily:"'Oswald',sans-serif",fontSize:16,fontWeight:600,letterSpacing:2,background:"#FF6B35",color:"#fff",border:"none",borderRadius:12,padding:"16px 40px",cursor:"pointer",width:"100%",maxWidth:320,marginTop:16},
+sBtn:{fontFamily:"'DM Sans',sans-serif",fontSize:14,fontWeight:500,background:"transparent",color:"#F5F5F5",border:"1px solid #333",borderRadius:12,padding:"14px 24px",cursor:"pointer",width:"100%"},
+dBtn:{fontFamily:"'DM Sans',sans-serif",fontSize:14,fontWeight:500,background:"transparent",color:"#F87171",border:"1px solid rgba(248,113,113,0.3)",borderRadius:12,padding:"14px 24px",cursor:"pointer",width:"100%"},
+fbBtn:{fontFamily:"'DM Sans',sans-serif",fontSize:15,fontWeight:500,background:"transparent",border:"1px solid",borderRadius:12,padding:"16px 24px",cursor:"pointer",width:"100%",maxWidth:320,marginBottom:10},
+inp:{fontFamily:"'JetBrains Mono',monospace",fontSize:28,fontWeight:600,textAlign:"center",background:"#111",color:"#F5F5F5",border:"2px solid #2A2A2A",borderRadius:12,padding:"16px 20px",width:"100%",maxWidth:200,marginBottom:16},
+back:{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:"#888",background:"none",border:"none",cursor:"pointer",padding:"8px 0"},
+badge:{display:"inline-block",fontSize:12,fontWeight:600,fontFamily:"'DM Sans',sans-serif",padding:"5px 12px",borderRadius:20,letterSpacing:.3},
+hRow:{padding:"14px 0",borderBottom:"1px solid #1A1A1A"},
+nav:{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:440,display:"flex",justifyContent:"space-around",background:"rgba(10,10,10,0.95)",backdropFilter:"blur(10px)",borderTop:"1px solid #1A1A1A",padding:"8px 0 env(safe-area-inset-bottom,12px)",zIndex:100},
+navBtn:{display:"flex",flexDirection:"column",alignItems:"center",gap:2,background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Sans',sans-serif",padding:"8px 16px",transition:"color .2s"},
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Push100/>);
+</script>
+<script>
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js');}
+</script>
+</body>
+</html>
